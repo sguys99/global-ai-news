@@ -43,7 +43,8 @@ export const frontPageMessages = defineMessages({
         `월~일 7개 호에 실린 저장소·모델·논문 ${n}건에서 골랐습니다. 순서는 중요도 → 화제 지수 → 반응(스타·좋아요·추천) 순이고, 한 형식이 자리를 독차지하지 않도록 형식마다 2건씩 먼저 싣습니다.`,
     },
     section: {
-      count: (n: number) => `${n}건`,
+      /** 섹션 밴드는 뉴스만 싣는다 — 저장소·모델·논문은 레이더. */
+      count: (n: number) => `뉴스 ${n}건`,
       /** 건수 뒤에 이어 붙는 1면 게재 수(앞 구분점 포함). */
       onFront: (n: number) => ` · 1면 ${n}건`,
       /** 1면 게재 수 뒤에 이어 붙는 Korea Desk 게재 수(영어판만 쓰인다). */
@@ -95,7 +96,7 @@ export const frontPageMessages = defineMessages({
         `Picked from ${n} ${plural(n, "repo, model or paper", "repos, models and papers")} in this week's seven issues (Monday to Sunday). Ranked by importance, then trending score, then engagement (stars, likes, upvotes); each format gets two slots first so no single format takes over.`,
     },
     section: {
-      count: (n: number) => `${n} ${plural(n, "story", "stories")}`,
+      count: (n: number) => `${n} news ${plural(n, "story", "stories")}`,
       onFront: (n: number) => ` · ${n} on the front page`,
       atDesk: (n: number) => ` · ${n} at the Korea Desk`,
       seeAll: "All stories in this section →",

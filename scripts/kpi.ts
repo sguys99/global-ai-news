@@ -237,9 +237,9 @@ function baseline(): void {
         [
           "1면 본문 기사 수",
           `${spreadText(p.frontSize, "건")} — 리드·서브·브리핑·레이더 평균 ${slot((i) => i.frontSlots.lead)}/${slot((i) => i.frontSlots.seconds)}/${slot((i) => i.frontSlots.briefs)}/${slot((i) => i.frontSlots.radar)}`,
-          "10~11",
+          "10~15",
         ],
-        ["레이더 건수", spreadText(p.radar, "건"), "4"],
+        ["레이더 건수", spreadText(p.radar, "건"), "4 또는 8"],
         ["회차당 비뉴스 게재", spreadText(p.nonNews, "건"), "≥ 6"],
         ["회차당 Physical AI 게재 — 가공 분야", spreadText(p.physicalCategory, "건"), "≥ 2"],
         ["회차당 Physical AI 게재 — 키워드 (기준선 방식)", spreadText(p.physicalAi, "건"), "참고"],

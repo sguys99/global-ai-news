@@ -2,12 +2,12 @@
  * 홈 편집 지면 (DESIGN.md §3). 서버·클라 공용 프레젠테이션(훅 없음).
  * - FrontPage:    1면 — [리드 + 서브 3 + 오늘의 브리핑 3](8) / [지금 화제 Top 5 + 이 호의 지면](4), 그 아래 전폭 레이더
  * - BriefList:    오늘의 브리핑 — 서브 그리드 아래 가는 괘선으로 구분한 3행 목록
- * - RadarBand:    오픈소스·논문 레이더 — 비뉴스 ≤4건, 칸 수에 맞춘 열(1건은 가로 한 줄). 비면 띠 전체를 숨긴다
+ * - RadarBand:    오픈소스·논문 레이더 — 비뉴스 4건 또는 8건(두 줄), 칸 수에 맞춘 열(1건은 가로 한 줄). 비면 띠 전체를 숨긴다
  * - TrendingList: 화제 순위(번호 = 실제 순위). 비뉴스 행은 매체명 대신 형식 배지
  * - IssueContents: 이 호의 지면 — 분야별 건수·1면 게재 수 차례(lg 이상 사이드바)
  * - WeeklyRadarBand: 주간 레이더(일요일 특집) — 한 주 저장소·모델·논문 상위 ≤10 순위표. 1면(레이더) 아래·섹션 밴드 위
  * - KoreaDeskBand: Korea Desk(영어판 전용) — 한국 매체 기사 ≤4건 '지면 속 지면'. 1면(·주간 레이더) 아래·섹션 밴드 위
- * - SectionBands: 카테고리별 섹션 밴드(≤4건, 칸 수에 맞춘 열 — 대표 칸은 늘 1/3)
+ * - SectionBands: 카테고리별 뉴스 섹션 밴드(≤4건, 칸 수에 맞춘 열 — 대표 칸은 늘 1/3)
  *
  * 내보내는 밴드는 `locale`(기본 ko)을 받아 문구(messages/frontPage)·표시명·링크를 그 언어로 그리고 안쪽 칸에 넘긴다.
  * 홈은 클라이언트 FeedView 가 useLocale() 값을, 호 고정 링크는 서버 뷰가 prop 으로 넘긴다.
@@ -25,7 +25,7 @@ import {
   StoryWeekly,
 } from "@/components/Story";
 import { headlineOf, sourceNameOf } from "@/lib/articleText";
-import { frontArticles, type Edition, type EditionSection } from "@/lib/edition";
+import { frontArticles, RADAR_ROW, type Edition, type EditionSection } from "@/lib/edition";
 import type { KoreaDesk, KoreaDeskPlace } from "@/lib/koreaDesk";
 import { getMessages, localePath, type Locale } from "@/lib/i18n";
 import { frontPageMessages } from "@/lib/messages/frontPage";
@@ -138,7 +138,7 @@ function BriefList({
   );
 }
 
-/** 레이더 띠 칸 수별 열 구성(md 이상). 4건은 lg 4열/md 2열, 2·3건은 그 수만큼 같은 폭 열 — 빈 열을 남기지 않는다. */
+/** 레이더 띠 칸 수별 열 구성(md 이상). 4건·8건은 lg 4열/md 2열, 2·3건은 그 수만큼 같은 폭 열 — 빈 열을 남기지 않는다. */
 const RADAR_COLS: Record<number, string> = {
   2: "md:grid-cols-2",
   3: "md:grid-cols-3",
@@ -158,8 +158,8 @@ export function radarSubtitle(
 }
 
 /**
- * 오픈소스·논문 레이더(최대 4건). 칸 수에 맞춰 짠다 — 빈 열을 남기지 않는다.
- * - 4건: lg 4열 / md 2열. 2·3건: md 이상 그 수만큼 같은 폭 열.
+ * 오픈소스·논문 레이더(최대 8건 — 5~7건은 buildEdition 이 4건으로 줄인다). 칸 수에 맞춰 짠다 — 빈 열을 남기지 않는다.
+ * - 4·8건: lg 4열 / md 2열(8건은 lg 두 줄). 2·3건: md 이상 그 수만큼 같은 폭 열.
  * - 2건 이상 모바일: 가로 스크롤 스냅(카드 폭 64% — 다음 카드 절반이 보여 밀어 볼 수 있다는 신호).
  *   카드는 [본문 | 메타 레일] 2행 subgrid 라 한 줄의 카드들이 레일 헤어라인을 같은 높이에 둔다(시안 결정 ⑧).
  *   스크롤러는 -mx-4 로 화면 끝까지 닿고 px-4 로 거터를 되돌린다 — 넘침은 스크롤러 안에만 생겨 페이지 가로 스크롤은 없다.
@@ -175,7 +175,7 @@ function RadarBand({
   className?: string;
   locale: Locale;
 }) {
-  const n = Math.min(articles.length, 4);
+  const n = Math.min(articles.length, RADAR_ROW); // 한 줄의 열 수
   const subtitle = radarSubtitle(articles, locale);
   return (
     <section aria-labelledby="radar-heading" className={cn("min-w-0", className)}>
@@ -200,7 +200,7 @@ function RadarBand({
           // 레일 헤어라인을 같은 높이에 맞춘다(수치 줄이 접힌 카드가 있어도). md 이상은 칸 수별 열(RADAR_COLS).
           className={cn("ed-rd-ul", RADAR_COLS[n])}
         >
-          {articles.slice(0, 4).map((a) => (
+          {articles.map((a) => (
             <li
               key={a.id}
               // ed-rd-li: 카드(StoryRadar)의 본문·레일 2행을 띠의 행 트랙에 잇는 subgrid — 레일 헤어라인 정렬용.

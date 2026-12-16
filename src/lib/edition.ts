@@ -5,7 +5,8 @@
  * 입력은 "그 호의 기사"(KST 하루에 수집된 공개 기사, getIssueArticles)다. 기간 필터·전체 기사 대체
  * 폴백은 없다 — 호 선택은 호출자 몫이고, 다른 호의 기사는 어떤 슬롯에도 섞이지 않는다.
  *
- * 1면 본문(약 11건) = 뉴스 축(리드 1 · 서브 3 · 오늘의 브리핑 3) + 비뉴스 축(레이더 4).
+ * 1면 본문(최대 15건) = 뉴스 축(리드 1 · 서브 3 · 오늘의 브리핑 3) + 비뉴스 축(레이더 4 또는 8).
+ * 저장소·모델·논문은 레이더에만, 분야 섹션은 뉴스만 — 같은 분야라도 뉴스와 저장소가 한 밴드에 섞이지 않는다(2026-12-16).
  * 중요도는 형식 안에서 매긴 상대값(Phase 4)이라, 슬롯은 형식(format)을 직접 보고 나눈다.
  *
  * - lead:     뉴스 편집 순 1위. 뉴스가 0건인 호에서만 전체 1위(비뉴스)로 대체 — 기사가 있는 호의 1면은 비지 않는다
@@ -14,11 +15,12 @@
  *             리드·서브에 Physical AI 가 없으면 중요도 3 이상 Physical AI 뉴스 1건 우선(selectBriefs)
  * - radar:    비뉴스만. 오픈소스·모델·논문 각 1위를 먼저 담고 나머지는 편집 순(selectRadar)
  * - trending: 화제 지수 순 상위 N, 점수 > 0만. 위 슬롯과 중복 허용(순위 정보)
- * - sections: 분야별 편집 순 상위 N(1면 본문 기사 제외), 남은 기사가 없는 분야는 생략
+ * - sections: 분야별 **뉴스** 편집 순 상위 N(1면 본문 기사 제외), 남은 뉴스가 없는 분야는 생략
  * - issue:    그 호 기사 전체(편집 순) — 호 고정 링크 지면의 "이 호의 기사" 목록
  *
  * 부족하면 슬롯이 줄어들 뿐 다른 축이나 다른 호로 채우지 않는다: 뉴스가 7건 미만이면 브리핑(→서브)이,
- * 비뉴스가 4건 미만이면 레이더가 준다(0건이면 빈 배열 → UI 가 레이더 띠를 숨긴다). 남는 기사는 섹션 밴드로 간다.
+ * 비뉴스가 4건 미만이면 레이더가 준다(0건이면 빈 배열 → UI 가 레이더 띠를 숨긴다). 남는 뉴스는 섹션 밴드로,
+ * 남는 비뉴스는 전체 기사 색인으로 간다.
  */
 import { CATEGORIES, FORMATS, type Format, shortSourceName } from "@/lib/labels";
 import type { ArticleCard, RadarCard, StoryCard } from "@/lib/types";
@@ -30,9 +32,9 @@ import type { ArticleCard, RadarCard, StoryCard } from "@/lib/types";
 export interface EditionSection<C extends StoryCard = ArticleCard> {
   /** 분야 키(CATEGORIES 순서). */
   category: string;
-  /** 이 호 안의 해당 분야 기사 수(1면 게재분 포함). */
+  /** 이 호 안의 해당 분야 뉴스 수(1면 게재분 포함). */
   count: number;
-  /** 그중 1면 본문(리드·서브·브리핑·레이더)에 실린 수 — 밴드 머리의 "· 1면 N건". */
+  /** 그중 1면 본문(리드·서브·브리핑)에 실린 수 — 밴드 머리의 "· 1면 N건". */
   onFront: number;
   items: C[];
 }
@@ -60,7 +62,7 @@ export interface EditionLimits {
 export const EDITION_LIMITS: EditionLimits = {
   seconds: 3,
   briefs: 3,
-  radar: 4,
+  radar: 8,
   trending: 5,
   sectionItems: 4,
 };
@@ -71,6 +73,8 @@ const MAX_PER_CATEGORY = 2;
 const MIN_CATEGORIES = 3;
 /** 브리핑 Physical AI 우선 배정의 최소 중요도. */
 const PHYSICAL_MIN_IMPORTANCE = 3;
+/** 레이더 한 줄의 칸 수(lg 4열). 한 줄을 넘기면 줄을 꽉 채울 때만 늘린다 — 5~7건은 4건으로 줄여 빈 칸을 남기지 않는다. */
+export const RADAR_ROW = 4;
 /** 레이더가 1건씩 보장하는 형식(이 순서로 각 형식 1위를 담는다 — 슬롯이 3 미만일 때만 순서가 의미 있다). */
 const RADAR_FORMATS: readonly Format[] = ["oss", "model", "paper"];
 
@@ -177,7 +181,9 @@ function selectBriefs(pool: ArticleCard[], limit: number, physicalOnFront: boole
  * 위계가 흐려지고, 형식이 빠진 날 열 의미가 무너진다. 편집 순이면 "가장 볼만한 것부터"라는 다른 슬롯과
  * 같은 읽기 규칙을 따르고, id 까지 포함한 전순서라 빌드마다 순서가 고정된다. 형식은 카드 라벨이 알려 준다.
  */
-function selectRadar(pool: ArticleCard[], limit: number): ArticleCard[] {
+function selectRadar(pool: ArticleCard[], maxItems: number): ArticleCard[] {
+  const available = Math.min(maxItems, pool.length);
+  const limit = available > RADAR_ROW ? available - (available % RADAR_ROW) : available;
   if (limit <= 0) return [];
   const heads = RADAR_FORMATS.map((f) => pool.find((a) => a.format === f)).filter(
     (a): a is ArticleCard => a !== undefined,
@@ -227,7 +233,7 @@ export function buildEdition(
     .slice(0, limits.trending);
 
   const sections = CATEGORIES.map((category) => {
-    const inCategory = editorial.filter((a) => a.category === category);
+    const inCategory = news.filter((a) => a.category === category);
     const rest = inCategory.filter((a) => !frontIds.has(a.id));
     return {
       category,

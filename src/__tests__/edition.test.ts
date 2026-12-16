@@ -125,7 +125,7 @@ describe("buildEdition", () => {
 describe("buildEdition 1면 슬롯 (스모크)", () => {
   const ids = (xs: ArticleCard[]) => xs.map((x) => x.id);
 
-  it("기본 한도: 리드 1 · 서브 3 · 브리핑 3 · 레이더 4 · 화제 5, 화제 외 슬롯은 겹치지 않는다", () => {
+  it("기본 한도: 리드 1 · 서브 3 · 브리핑 3 · 레이더 한 줄(4) · 화제 5, 화제 외 슬롯은 겹치지 않는다", () => {
     const cats = ["llm", "agent", "industry", "llm", "agent", "industry", "research", "llm"];
     const news = cats.map((category, i) =>
       card({ category, importance: 5 - (i % 3), trendingScore: 10 + i }),
@@ -591,9 +591,18 @@ describe("부족 시 축소 — 다른 축·다른 호로 채우지 않는다", 
     expect(frontArticles(e)).toHaveLength(1 + seconds + briefs + 4);
   });
 
-  it.each([0, 1, 2, 3, 4, 9])("비뉴스 %i건 → 레이더 min(4, n), 뉴스로 메우지 않는다", (m) => {
+  it.each([
+    [0, 0],
+    [1, 1],
+    [3, 3],
+    [4, 4],
+    [5, 4],
+    [7, 4],
+    [8, 8],
+    [9, 8],
+  ])("비뉴스 %i건 → 레이더 %i건(줄을 채울 때만 두 줄), 뉴스로 메우지 않는다", (m, size) => {
     const e = buildEdition([...newsOf(12), ...nonNewsOf(m)]);
-    expect(e.radar).toHaveLength(Math.min(4, m));
+    expect(e.radar).toHaveLength(size);
     expect(e.radar.every((a) => a.format !== "news")).toBe(true);
     expect(e.briefs).toHaveLength(3);
   });
@@ -613,16 +622,17 @@ describe("부족 시 축소 — 다른 축·다른 호로 채우지 않는다", 
 });
 
 describe("섹션 밴드", () => {
-  it("1면 본문(리드·서브·브리핑·레이더)을 빼고, count 는 호 전체·onFront 는 1면 게재 수", () => {
+  it("1면 본문(리드·서브·브리핑·레이더)을 빼고 뉴스만 — count·onFront 도 뉴스 기준", () => {
     const f = fullIssue();
     const e = buildEdition(f.all);
     expect(e.sections.map((s) => [s.category, s.count, s.onFront, ids(s.items)])).toEqual([
-      ["llm", 5, 4, [f.n10.id]],
-      ["physical", 2, 1, [f.p2.id]],
-      ["oss", 2, 1, [f.o3.id]],
-      ["research", 2, 1, [f.n7.id]],
+      ["llm", 4, 3, [f.n10.id]],
+      ["research", 1, 0, [f.n7.id]],
       ["industry", 2, 1, [f.n8.id]],
     ]);
+    // 1면에 못 오른 저장소·논문(o3·p2)은 밴드가 아니라 전체 기사 색인으로만 간다
+    expect(e.sections.flatMap((s) => s.items).every((a) => a.format === "news")).toBe(true);
+    expect(ids(e.issue)).toEqual(expect.arrayContaining(ids([f.o3, f.p2])));
   });
 
   it("분야 기사가 모두 1면에 오르면 밴드를 만들지 않는다", () => {
@@ -642,7 +652,7 @@ describe("섹션 밴드", () => {
     expect(e.trending.some((a) => front.includes(a.id))).toBe(true);
     const llm = e.sections.find((s) => s.category === "llm")!;
     expect(ids(llm.items)).toEqual([f.n10.id, hot.id]);
-    expect(llm.count).toBe(6);
+    expect(llm.count).toBe(5);
   });
 });
 
@@ -711,7 +721,7 @@ describe("편집 규칙 불변식 (무작위 호 300개)", () => {
       expect(e.lead === null, ctx).toBe(xs.length === 0);
       expect(e.seconds.length, ctx).toBe(n > 0 ? Math.min(3, n - 1) : 0);
       expect(e.briefs.length, ctx).toBe(Math.min(3, Math.max(0, n - 4)));
-      expect(e.radar.length, ctx).toBe(Math.min(4, radarPool));
+      expect(e.radar.length, ctx).toBe(radarPool >= 8 ? 8 : Math.min(4, radarPool));
 
       // 형식 분리
       if (n > 0) expect(e.lead!.format, ctx).toBe("news");
@@ -783,7 +793,7 @@ describe("편집 규칙 불변식 (무작위 호 300개)", () => {
       // 섹션: 1면 본문 제외, count·onFront 일치, 빈 밴드 없음
       const frontIds = new Set(ids(front));
       for (const s of e.sections) {
-        const inCat = xs.filter((a) => a.category === s.category);
+        const inCat = xs.filter((a) => a.category === s.category && a.format === "news");
         expect(s.count, ctx).toBe(inCat.length);
         expect(s.onFront, ctx).toBe(inCat.filter((a) => frontIds.has(a.id)).length);
         expect(s.items.length, ctx).toBeGreaterThan(0);
@@ -800,7 +810,7 @@ describe("편집 규칙 불변식 (무작위 호 300개)", () => {
 });
 
 describe("Acceptance — 오늘 호 30건", () => {
-  it("뉴스 22(6개 분야, Physical AI 포함) + 비뉴스 8 → 1면 본문 11건, 비뉴스 4건, 모두 오늘 호 기사", () => {
+  it("뉴스 22(6개 분야, Physical AI 포함) + 비뉴스 8 → 1면 본문 15건, 비뉴스 8건, 모두 오늘 호 기사", () => {
     const rand = rng(30);
     const newsCats = [
       "llm",
@@ -834,13 +844,13 @@ describe("Acceptance — 오늘 호 30건", () => {
     const issue = [...news, ...nonNews];
     const e = buildEdition(issue);
     const front = frontArticles(e);
-    expect(front).toHaveLength(11);
-    expect(front.filter((a) => a.format !== "news")).toHaveLength(4);
+    expect(front).toHaveLength(15);
+    expect(front.filter((a) => a.format !== "news")).toHaveLength(8);
     expect(front.every((a) => issue.includes(a))).toBe(true);
     expect(new Set(e.radar.map((a) => a.format))).toEqual(new Set(["oss", "model", "paper"]));
     expect(new Set([e.lead!, ...e.seconds].map((a) => a.category)).size).toBeGreaterThanOrEqual(3);
     expect(e.trending).toHaveLength(5);
-    // 1면에 못 오른 19건은 섹션 밴드(분야당 최대 4건)로 간다
+    // 1면에 못 오른 뉴스 15건은 섹션 밴드(분야당 최대 4건)로 간다
     const sectionIds = e.sections.flatMap((s) => ids(s.items));
     expect(sectionIds.every((id) => !ids(front).includes(id))).toBe(true);
   });

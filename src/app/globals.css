@@ -452,7 +452,7 @@
     @apply md:last:pr-0 md:[&:nth-child(n+2)]:border-l md:[&:nth-child(n+2)]:pl-5;
   }
   .ed-rd-4 {
-    @apply lg:last:pr-0 md:[&:nth-child(2n)]:border-l md:[&:nth-child(2n)]:pl-5 lg:[&:nth-child(n+2)]:border-l lg:[&:nth-child(n+2)]:pl-5;
+    @apply lg:[&:not(:nth-child(4n+1))]:border-l lg:[&:not(:nth-child(4n+1))]:pl-5 md:[&:nth-child(2n)]:border-l md:[&:nth-child(2n)]:pl-5 lg:[&:nth-child(4n)]:pr-0;
   }
   /* 지금 화제 행 */
   .ed-tr {

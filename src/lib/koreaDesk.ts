@@ -137,7 +137,9 @@ export function applyKoreaDesk<C extends StoryCard>(
   // 남은 항목이 없으면 밴드(와 내비 항목)가 빠진다.
   const sections: DeskSection<C>[] = edition.sections
     .map(({ category, count, onFront }) => {
-      const inCategory = edition.issue.filter((a) => a.category === category);
+      const inCategory = edition.issue.filter(
+        (a) => a.category === category && a.format === "news",
+      );
       return {
         category,
         count,
