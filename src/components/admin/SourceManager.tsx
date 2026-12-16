@@ -3,7 +3,6 @@
 /**
  * 소스 관리 (Phase 5). 표 + 추가/수정 폼 + 토글/삭제.
  * /api/admin/sources 에 fetch 하고, 응답으로 받은 최신 목록으로 갱신한다(낙관적 X).
- * WEB kind 는 "수집 예정" 배지(등록만, 수집 Post-MVP).
  * 영어판 소스 속성: region(kr = 한국 매체, 목록에 KOREA 배지)·nameEn(영문 매체명, 한글 이름 매체만). 둘 다 생략이 기본이다.
  */
 import { useState } from "react";
@@ -269,14 +268,7 @@ export function SourceManager({ initial }: { initial: SourceConfig[] }) {
                     </span>
                   )}
                 </td>
-                <td>
-                  {s.kind}
-                  {s.kind === "web" && (
-                    <span className="rounded-pill border-border text-muted-foreground ml-2 border px-2 py-0.5 text-[0.7rem]">
-                      수집 예정
-                    </span>
-                  )}
-                </td>
+                <td>{s.kind}</td>
                 <td>{s.format ?? "news"}</td>
                 <td className="text-muted-foreground max-w-[14rem] truncate" title={s.url}>
                   {s.url}

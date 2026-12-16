@@ -38,6 +38,7 @@ import { fetchArxiv } from "./lib/collect/arxiv";
 import { applyKeywordFilter } from "./lib/collect/keywordFilter";
 import { fetchReddit } from "./lib/collect/reddit";
 import { fetchRss, type SourceConfig } from "./lib/collect/rss";
+import { fetchWeb } from "./lib/collect/web";
 import { briefNote, resolveBrief, serializeBrief, type BriefResolution } from "./lib/brief";
 import { estimateCost } from "./lib/cost";
 import { dedupKey } from "./lib/dedup";
@@ -139,11 +140,11 @@ const BACKFILL_DAYS = 7;
 const SEEN_RETENTION_DAYS = 30;
 
 /**
- * kind → 수집 어댑터. 여기 없는 kind(web — Post-MVP)는
- * sources 테이블에는 동기화되지만 수집에서는 건너뛴다.
+ * kind → 수집 어댑터. 여기 없는 kind 는 sources 테이블에는 동기화되지만 수집에서는 건너뛴다.
  */
 const ADAPTERS: Record<string, (s: SourceConfig) => Promise<RawItem[]>> = {
   rss: fetchRss,
+  web: fetchWeb,
   hn: fetchHn,
   github: fetchGithub,
   hf: fetchHf,

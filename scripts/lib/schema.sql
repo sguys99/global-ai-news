@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS sources (
   name        TEXT NOT NULL,               -- 표시명
   kind        TEXT NOT NULL,               -- 'rss' | 'web' | 'hn' | 'github' | 'hf' | 'hf_models' | 'reddit' | 'arxiv'
   url         TEXT NOT NULL,
-  enabled     INTEGER NOT NULL DEFAULT 1,  -- 'web'은 MVP에서 0 (수집 Post-MVP)
+  enabled     INTEGER NOT NULL DEFAULT 1,
   format      TEXT NOT NULL DEFAULT 'news', -- 'news' | 'oss' | 'model' | 'paper' (src/lib/labels.ts FORMATS)
   region      TEXT,                        -- 'kr' = 한국 매체, NULL = 해외 (src/lib/labels.ts REGIONS, 영어판 Korea Desk)
   name_en     TEXT                         -- 영문 매체명(한글 이름 매체만), NULL 이면 영어판은 name

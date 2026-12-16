@@ -45,6 +45,9 @@ export function stripHtml(input: string | undefined): string {
   return input
     .replace(/<[^>]*>/g, " ")
     .replace(/&nbsp;/g, " ")
+    .replace(/&#(x[0-9a-f]+|\d+);/gi, (_, n: string) =>
+      String.fromCodePoint(n[0].toLowerCase() === "x" ? parseInt(n.slice(1), 16) : Number(n)),
+    )
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
@@ -153,8 +156,12 @@ export function feedToRawItems(feed: Feed, source: SourceConfig, now = Date.now(
   return items;
 }
 
-/** 요청 헤더·타임아웃은 rss-parser parseURL 기본값과 같게 둔다(피드 서버가 보는 요청 불변). */
-const FEED_HEADERS = { "User-Agent": "rss-parser", Accept: "application/rss+xml" };
+/**
+ * 수집기 User-Agent. rss-parser 기본값("rss-parser")은 TechCrunch 가 2026-11-17 부터 403 으로 막았다 —
+ * 서비스 이름·주소를 밝힌 값은 활성 RSS 34개 모두 200(2026-12-01 확인).
+ */
+export const COLLECTOR_UA = "AI-Daybook/1.0 (+https://sguys99.github.io/global-ai-news/)";
+const FEED_ACCEPT = "application/rss+xml";
 const FEED_TIMEOUT_MS = 60_000;
 
 /** Content-Type 의 charset 으로 본문을 디코딩한다(미지정·미지원이면 UTF-8). */
@@ -176,14 +183,19 @@ function decodeBody(buf: ArrayBuffer, contentType: string | null): string {
  * fetch(undici)는 유휴 소켓이 이벤트 루프를 붙잡지 않으며, 실패 응답도 본문을 정리한다.
  */
 export async function fetchRss(source: SourceConfig): Promise<RawItem[]> {
-  const res = await fetch(source.url, {
-    headers: FEED_HEADERS,
+  const xml = await fetchText(source.url, FEED_ACCEPT);
+  return feedToRawItems(await parser.parseString(xml), source);
+}
+
+/** URL 본문을 문자열로 받는다(수집기 UA·타임아웃, 실패 응답은 본문을 정리하고 throw). web 어댑터도 쓴다. */
+export async function fetchText(url: string, accept: string): Promise<string> {
+  const res = await fetch(url, {
+    headers: { "User-Agent": COLLECTOR_UA, Accept: accept },
     signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
   });
   if (!res.ok) {
     await res.body?.cancel();
     throw new Error(`Status code ${res.status}`);
   }
-  const xml = decodeBody(await res.arrayBuffer(), res.headers.get("content-type"));
-  return feedToRawItems(await parser.parseString(xml), source);
+  return decodeBody(await res.arrayBuffer(), res.headers.get("content-type"));
 }

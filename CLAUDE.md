@@ -21,7 +21,7 @@
 - **Styling**: TailwindCSS v4, shadcn/ui (New York, baseColor: zinc)
 - **Database**: SQLite (`better-sqlite3`) — 파일 DB `data/app.db`, **빌드타임 readonly 조회**(정적 export → 공개 페이지 런타임 DB 접근 없음; 로컬 `next dev` admin만 런타임 조회)
 - **검색**: 빌드 시 `public/search-index/<언어>/`(호 월별 조각 `<YYYY-MM>.json` + `manifest.json`, 영어판 Phase 4-2) 생성 → 브라우저가 최근 3개월을 먼저 받아 FlexSearch(`flexsearch`)로 검색, 지난 달은 "지난 기사에서도 찾기"·결과 0건일 때 받는다
-- **수집**: `rss-parser` (RSS/Atom), HN Algolia·GitHub(Search API·트렌딩 페이지)·HuggingFace(Daily Papers·트렌딩 모델)·arXiv API(+ Semantic Scholar·OpenAlex 게이트). Reddit 어댑터는 남아 있으나 등록된 소스는 없음
+- **수집**: `rss-parser` (RSS/Atom, UA `COLLECTOR_UA` — 기본 "rss-parser" 는 TechCrunch 가 403), 뉴스 목록 HTML(`web`), HN Algolia·GitHub(Search API·트렌딩 페이지)·HuggingFace(Daily Papers·트렌딩 모델)·arXiv API(+ Semantic Scholar·OpenAlex 게이트). Reddit 어댑터는 남아 있으나 등록된 소스는 없음
 - **AI/LLM**: Anthropic SDK (`@anthropic-ai/sdk`, 수집 파이프라인 전용) — Message Batches API + 구조화 출력(`output_config.format`, `zod/v4` 스키마), 기본 모델 `claude-haiku-4-5`
 - **스키마/검증**: `zod` (LLM 출력 구조화)
 - **스크립트 실행**: `tsx` (배치 `scripts/*.ts`)
@@ -179,6 +179,7 @@
 │           ├── rss.ts            # RSS/Atom 어댑터 + SourceConfig 타입 — 날짜는 parseFeedDate(시간대 없는 값은 region kr → KST, 그 밖 UTC; 수집 시각보다 1시간 넘게 미래면 수집 시각으로)
 │           ├── api.ts            # HN Algolia / GitHub Search·Trending / HF Daily Papers / HF 트렌딩 모델
 │           ├── arxiv.ts          # arXiv 어댑터("유명 논문" 게이트) — scholar.ts(인용·소속)·paperFilter.ts 사용
+│           ├── web.ts            # WEB 어댑터(kind "web"): RSS 없는 뉴스 목록 HTML — `<article>`·`<li>` 블록의 `<time>`+제목 링크, 날짜·기간 창은 RSS 규칙(현재 anthropic_news)
 │           ├── keywordFilter.ts  # 소스별 키워드 사전 필터(configs/keyword-filters.json)
 │           └── reddit.ts         # Reddit OAuth2 client_credentials (현재 등록 소스 없음)
 ├── configs/
@@ -212,7 +213,7 @@
 
 배치(`scripts/collect.ts`)가 GitHub Actions로 일 1회 실행되어 다음 단계를 수행합니다 (PRD §4, 개편 결정은 contents-upgrade-plan):
 
-1. **수집** — RSS/Atom, HN Algolia, GitHub(토픽 검색 3개 + 트렌딩 페이지), HuggingFace(Daily Papers·트렌딩 모델), arXiv(cs.CL·cs.RO, 인용·기관 게이트)에서 raw item 수집. 소스별 try/catch로 부분 실패 격리. `keywordFilter`가 지정된 소스는 수집 직후 키워드 없는 항목을 버린다(dedup 키도 남기지 않음).
+1. **수집** — RSS/Atom, 뉴스 목록 HTML(`web` — RSS 없는 소스), HN Algolia, GitHub(토픽 검색 3개 + 트렌딩 페이지), HuggingFace(Daily Papers·트렌딩 모델), arXiv(cs.CL·cs.RO, 인용·기관 게이트)에서 raw item 수집. 소스별 try/catch로 부분 실패 격리. `keywordFilter`가 지정된 소스는 수집 직후 키워드 없는 항목을 버린다(dedup 키도 남기지 않음).
 2. **코드 전처리** — `normalize(url)` + `dedup_key`(sha256) 중복 제거(`articles`·`seen_items` 모두 스킵), `trendingScore()` 산출, 소스별 신규 상한(`maxItems`). 신규 후보 + 최근 7일 가공 실패분을 소스별 라운드로빈으로 선별 풀(`TRIAGE_POOL_SIZE`, 180건)에 담되, **비뉴스 2/9·Physical AI 소스(`topic: physical`) 1/9 최소 할당**을 보장한다.
 3. **LLM 선별 → 가공 → 재보도 검사** — 선별 1회로 최대 `MAX_PICKS_PER_RUN`(35)건을 고르고 같은 사건을 묶고 중요도(1~5, 형식 안에서 상대 평가)를 매긴다. 선정 기사만 10건씩 묶어 한국어 제목·요약·분야·태그와 영어 제목·요약(같은 호출, 화면 미노출 — 영어판 Phase 1)을 생성한 뒤, 재보도 검사 1회로 새 전개 없는 재보도를 뺀다. 이어서 코드만으로(LLM 호출 없음) 오늘 게재 뉴스끼리 같은 사건을 다시 대조해, 선별이 묶지 못한 보도를 대표 기사의 `related`로 합치고, 최종 게재분의 영어를 코드로 검사해 기각된 기사는 영어만 비운다(한국어 게재는 그대로). 모든 호출은 Message Batches API(50% 할인, 시간 초과 시 일반 호출로 대체), 실행당 비용 상한 `MAX_COST_USD_PER_RUN`($0.1). 회차당 LLM 호출은 보통 6회(선별 1·가공 4·재보도 1). 선별 출력의 세 줄 요약(`brief`)은 합친 뒤 게재분·내용·수치를 코드로 대조해 남은 줄만 `collection_runs.brief_json`에 저장한다(별도 호출 없음, fail-open).
 4. **저장** — 선정 기사는 `articles`(+`related_json`: 묶인 다른 매체 보도)·`tags`/`article_tags`, 미선정·재보도 후보와 같은 사건으로 합쳐진 기사는 `seen_items`에 키만 기록. 실행 통계(`llm_calls`/토큰/비용/상태)와 notes(소스별 결과, `형식별 후보→풀→게재`, `할당 미달/초과`, `재보도 제외 N건`, `같은 사건 합침 N건`, `영어 가공 N/M건` 등)를 `collection_runs`에 1행 기록(notes 구분자 `; `). 공개 페이지는 가공을 마친 기사(`summary_ko IS NOT NULL`)만 노출한다.

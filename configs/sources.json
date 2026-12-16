@@ -108,7 +108,7 @@
     "name": "CMU Robotics Institute",
     "kind": "rss",
     "topic": "physical",
-    "url": "https://www.ri.cmu.edu/feed/",
+    "url": "https://www.ri.cmu.edu/news/feed/",
     "enabled": 1
   },
   {
@@ -217,8 +217,8 @@
   {
     "id": "anthropic_news",
     "name": "Anthropic News",
-    "kind": "rss",
-    "url": "https://rsshub.bestblogs.dev/anthropic/news",
+    "kind": "web",
+    "url": "https://www.anthropic.com/news",
     "enabled": 1
   },
   {
