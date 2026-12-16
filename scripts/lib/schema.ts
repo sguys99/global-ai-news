@@ -34,11 +34,20 @@ export const articleEnrichmentSchema = z.object({
 export type ArticleEnrichment = z.infer<typeof articleEnrichmentSchema>;
 
 /**
- * 가공 1회 호출(기사 여러 건) 출력. id 는 요청에 실린 기사 번호.
+ * 가공 1회 호출(기사 여러 건) 출력. id 는 요청에 실린 기사 번호, source_title 은 그 기사 [제목]의 사본.
+ * 둘은 반드시 맨 앞에 둔다 — 구조화 출력은 속성 순서대로 생성된다. id 가 맨 뒤였을 때는 본문을 다 쓴 다음 번호를 붙여,
+ * 번호가 밀린 가공 결과가 다른 기사에 저장됐다(2026-12-08 호 3건·12-16 호 5건). source_title 로 코드가 짝을 다시 확인한다
+ * (enrich.ts resolveEnrichments).
  * 모델에 보이는 계약(제목 60자·태그 1~5개·분야 6키)이다 — 파싱에는 쓰지 않는다(아래 enrichBatchParseSchema).
  */
 export const enrichBatchSchema = z.object({
-  articles: z.array(articleEnrichmentSchema.extend({ id: z.number().int() })),
+  articles: z.array(
+    z.object({
+      id: z.number().int(),
+      source_title: z.string().describe("이 id 기사의 입력 [제목]을 번역하지 않고 그대로 옮긴 것"),
+      ...articleEnrichmentSchema.shape,
+    }),
+  ),
 });
 
 export type EnrichBatch = z.infer<typeof enrichBatchSchema>;
@@ -54,6 +63,7 @@ export const enrichBatchParseSchema = z.object({
   articles: z.array(
     z.object({
       id: z.number().int(),
+      source_title: z.string(),
       title_ko: z.string(),
       summary_ko: z.string(),
       category: z.string(),
@@ -65,7 +75,7 @@ export const enrichBatchParseSchema = z.object({
 });
 
 export type RawEnrichBatch = z.infer<typeof enrichBatchParseSchema>;
-export type RawArticleEnrichment = Omit<RawEnrichBatch["articles"][number], "id">;
+export type RawArticleEnrichment = Omit<RawEnrichBatch["articles"][number], "id" | "source_title">;
 
 /**
  * 세 줄 요약(brief)의 한 줄: 요약하는 선정의 후보 번호(id)와 한국어 한 줄(text).

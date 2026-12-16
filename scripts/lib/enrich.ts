@@ -44,8 +44,8 @@ export const MAX_INPUT_CHARS = 2000;
  * max_tokens 로 묶음 10건이 통째로 버려지므로 평균의 2배 넘게 둔다.
  */
 const MAX_OUTPUT_TOKENS_PER_ARTICLE = 550;
-/** 기사 1건당 출력 토큰 근사치(비용 가드 추정용). 실측 예상 약 270에 약 20% 여유. */
-const EST_OUTPUT_TOKENS_PER_ARTICLE = 320;
+/** 기사 1건당 출력 토큰 근사치(비용 가드 추정용). 실측 예상 약 270 + 원문 제목 사본 약 30에 약 20% 여유. */
+const EST_OUTPUT_TOKENS_PER_ARTICLE = 360;
 
 /**
  * 가공 구조화 출력 형식. 모델에 보내는 JSON 스키마는 엄격한 계약(enrichBatchSchema — 설명 문구에 `{maxLength: 60}`·
@@ -114,6 +114,8 @@ export interface EnrichGuardTally {
   categoryRejected: number;
   /** 태그를 5개로 줄인 기사 수. */
   tagsTrimmed: number;
+  /** id 가 다른 기사를 가리켜 원문 제목으로 짝을 바로잡은 결과 수. */
+  idCorrected: number;
 }
 
 export const emptyEnrichGuardTally = (): EnrichGuardTally => ({
@@ -122,6 +124,7 @@ export const emptyEnrichGuardTally = (): EnrichGuardTally => ({
   titleRejected: 0,
   categoryRejected: 0,
   tagsTrimmed: 0,
+  idCorrected: 0,
 });
 
 /**
@@ -130,6 +133,7 @@ export const emptyEnrichGuardTally = (): EnrichGuardTally => ({
  */
 export function enrichGuardNotes(t: EnrichGuardTally): string[] {
   const notes: string[] = [];
+  if (t.idCorrected > 0) notes.push(`기사 번호 어긋남 ${t.idCorrected}건(원문 제목으로 바로잡음)`);
   if (t.titleRejected > 0) {
     notes.push(`한국어 제목 길이 초과 ${t.titleRejected}건(${TITLE_KO_HARD_LIMIT}자 초과, 재시도)`);
   }
@@ -269,6 +273,8 @@ function articleBlock({ id, item, sourceName, format }: EnrichInput): string {
 export interface EnrichChunk {
   request: LlmRequest;
   ids: number[];
+  /** 기사 id → 원문 제목. 출력의 source_title 과 대조해 짝을 확인한다(resolveEnrichments). */
+  titles: Map<number, string>;
   /** 유저 메시지 `[용어집]` 블록에 실린 항목 수(0 이면 블록 없음). */
   glossaryEntries: number;
 }
@@ -295,7 +301,7 @@ export function buildEnrichRequests(inputs: EnrichInput[], model: string): Enric
           {
             role: "user",
             content:
-              `기사 ${chunk.length}건을 각각 가공하세요. articles 배열에 기사마다 하나씩, 입력의 id 를 그대로 담으세요.\n\n` +
+              `기사 ${chunk.length}건을 각각 가공하세요. articles 배열에 기사마다 하나씩, 입력의 id 와 [제목](source_title)을 그대로 담으세요.\n\n` +
               blocks +
               // 기사 블록과 같은 `###` 머리로 따로 세운다 — 마지막 기사의 [본문]에 이어 읽히지 않게.
               (block ? `\n\n### ${block}` : ""),
@@ -304,7 +310,12 @@ export function buildEnrichRequests(inputs: EnrichInput[], model: string): Enric
         output_config: { format: enrichFormat },
       },
     };
-    chunks.push({ request, ids: chunk.map((c) => c.id), glossaryEntries: glossary.length });
+    chunks.push({
+      request,
+      ids: chunk.map((c) => c.id),
+      titles: new Map(chunk.map((c) => [c.id, c.item.title])),
+      glossaryEntries: glossary.length,
+    });
   }
   return chunks;
 }
@@ -318,20 +329,54 @@ export function estimateEnrichTokens({ request, ids }: EnrichChunk) {
   };
 }
 
+/** 제목의 글자 2개짜리 조각들(글자·숫자만, 대소문자 무시) — 따옴표·공백·말줄임 차이를 흡수한다. */
+function bigrams(title: string): Set<string> {
+  const s = title
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
+  return new Set(Array.from({ length: Math.max(s.length - 1, 0) }, (_, i) => s.slice(i, i + 2)));
+}
+
+/** 두 제목의 닮은 정도 0~1(Dice 계수). */
+function titleSimilarity(a: string, b: string): number {
+  const [x, y] = [bigrams(a), bigrams(b)];
+  const shared = [...x].filter((g) => y.has(g)).length;
+  return x.size + y.size > 0 ? (2 * shared) / (x.size + y.size) : 0;
+}
+
 /**
- * 모델 출력(묶음 1개) → id 별 가공 결과. 요청에 없던 id 는 버리고, id 당 첫 결과만 guardEnrichment 로 확인한다 —
+ * 출력 1건이 실제로 다룬 기사 id. 본문은 source_title 바로 뒤에 생성되므로, 그 제목이 id 의 기사보다 다른 기사와 더
+ * 닮았으면(0.5 이상) 제목을 믿는다. 제목을 번역·생략해 어느 기사와도 안 닮으면 id 를 그대로 쓴다.
+ */
+function matchArticle(id: number, sourceTitle: string, titles: ReadonlyMap<number, string>) {
+  let best = id;
+  let bestScore = Math.max(0.5, titleSimilarity(sourceTitle, titles.get(id) ?? ""));
+  for (const [other, title] of titles) {
+    const score = titleSimilarity(sourceTitle, title);
+    // 요청에 없던 id 는 자기 점수가 없으므로 기준(0.5)만 넘으면 된다.
+    if (score > bestScore) [best, bestScore] = [other, score];
+  }
+  return best;
+}
+
+/**
+ * 모델 출력(묶음 1개) → id 별 가공 결과. titles 는 요청한 기사 id → 원문 제목(EnrichChunk.titles). 출력의 source_title 로
+ * 짝을 확인해 번호가 어긋난 결과를 제 기사로 돌린다(matchArticle — 다른 기사의 요약이 실리지 않게).
+ * 요청에 없던 id 는 버리고, id 당 첫 결과만 guardEnrichment 로 확인한다 —
  * 기각된 기사는 결과에 없다(미가공 저장 → 다음 실행에서 재심사). tally 를 넘기면 묶음마다 누적한다.
  */
 export function resolveEnrichments(
   batch: RawEnrichBatch,
-  requestedIds: Iterable<number>,
+  titles: ReadonlyMap<number, string>,
   tally: EnrichGuardTally = emptyEnrichGuardTally(),
 ): Map<number, ArticleEnrichment> {
-  const wanted = new Set(requestedIds);
   const seen = new Set<number>();
   const out = new Map<number, ArticleEnrichment>();
-  for (const { id, ...raw } of batch.articles) {
-    if (!wanted.has(id) || seen.has(id)) continue;
+  for (const { id: claimedId, source_title, ...raw } of batch.articles) {
+    const id = matchArticle(claimedId, source_title, titles);
+    if (!titles.has(id) || seen.has(id)) continue;
+    if (id !== claimedId) tally.idCorrected += 1;
     seen.add(id);
     const result = guardEnrichment(raw);
     if (!result.ok) {

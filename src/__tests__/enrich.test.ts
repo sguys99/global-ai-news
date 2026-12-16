@@ -344,17 +344,71 @@ describe("resolveEnglish — 영어 품질 검사(Phase 1-3) 연결", () => {
   });
 });
 
+/** 기사 id → 원문 제목(input() 과 같은 모양). */
+const titles = (...ids: number[]) => new Map(ids.map((id) => [id, `Title ${id}`]));
+
 describe("resolveEnrichments", () => {
+  // 2026-12-16 호 실측: 뉴스 1건의 번호가 빠지며 뒤 기사들이 한 칸씩 밀려, 저장소 기사에 정부 뉴스 요약이 실렸다.
+  const shifted = new Map([
+    [10, "'모두의 AI' 첫날 접속 오류 딛고 정상화...사용자 의견은 엇갈려"],
+    [11, "snowfluke/snowgate"],
+    [12, "openwaka/openwaka"],
+  ]);
+
+  it("번호가 밀린 결과는 원문 제목으로 제 기사에 돌린다", () => {
+    const tally = emptyEnrichGuardTally();
+    const out = resolveEnrichments(
+      {
+        articles: [
+          // 따옴표·말줄임이 조금 달라도 같은 제목이다
+          {
+            id: 11,
+            source_title: "‘모두의 AI’ 첫날 접속 오류 딛고 정상화…사용자 의견은 엇갈려",
+            ...enrichment,
+            title_ko: "모두의 AI",
+          },
+          { id: 12, source_title: "snowfluke/snowgate", ...enrichment, title_ko: "Snowgate" },
+          { id: 99, source_title: "openwaka/openwaka", ...enrichment, title_ko: "OpenWaka" },
+        ],
+      },
+      shifted,
+      tally,
+    );
+    expect([...out].map(([id, e]) => [id, e.title_ko])).toEqual([
+      [10, "모두의 AI"],
+      [11, "Snowgate"],
+      [12, "OpenWaka"],
+    ]);
+    expect(out.get(11)).not.toHaveProperty("source_title");
+    expect(tally.idCorrected).toBe(3);
+  });
+
+  it("제목을 번역·생략해 어느 기사와도 안 닮으면 id 를 그대로 쓴다", () => {
+    const tally = emptyEnrichGuardTally();
+    const out = resolveEnrichments(
+      {
+        articles: [
+          { id: 11, source_title: "스노우게이트", ...enrichment },
+          { id: 12, source_title: "", ...enrichment },
+        ],
+      },
+      shifted,
+      tally,
+    );
+    expect([...out.keys()]).toEqual([11, 12]);
+    expect(tally.idCorrected).toBe(0);
+  });
+
   it("요청한 id 만, id 당 첫 결과만 취하고 id 필드는 떼어 낸다", () => {
     const out = resolveEnrichments(
       {
         articles: [
-          { id: 1, ...enrichment },
-          { id: 1, ...enrichment, title_ko: "중복" },
-          { id: 99, ...enrichment },
+          { id: 1, source_title: "Title 1", ...enrichment },
+          { id: 1, source_title: "Title 1", ...enrichment, title_ko: "중복" },
+          { id: 99, source_title: "Title 99", ...enrichment },
         ],
       },
-      [1, 2],
+      titles(1, 2),
     );
     expect([...out.keys()]).toEqual([1]);
     expect(out.get(1)).toEqual(enrichment);
@@ -365,14 +419,24 @@ describe("resolveEnrichments", () => {
     const out = resolveEnrichments(
       {
         articles: [
-          { id: 1, ...enrichment },
-          { id: 2, ...enrichment, title_ko: "가".repeat(TITLE_KO_HARD_LIMIT + 1) },
-          { id: 3, ...enrichment, category: "Nope" },
-          { id: 4, ...enrichment, title_ko: "나".repeat(72) },
-          { id: 5, ...enrichment, tags: ["a", "b", "c", "d", "e", "f", "g"] },
+          { id: 1, source_title: "Title 1", ...enrichment },
+          {
+            id: 2,
+            source_title: "Title 2",
+            ...enrichment,
+            title_ko: "가".repeat(TITLE_KO_HARD_LIMIT + 1),
+          },
+          { id: 3, source_title: "Title 3", ...enrichment, category: "Nope" },
+          { id: 4, source_title: "Title 4", ...enrichment, title_ko: "나".repeat(72) },
+          {
+            id: 5,
+            source_title: "Title 5",
+            ...enrichment,
+            tags: ["a", "b", "c", "d", "e", "f", "g"],
+          },
         ],
       },
-      [1, 2, 3, 4, 5],
+      titles(1, 2, 3, 4, 5),
       tally,
     );
     expect([...out.keys()]).toEqual([1, 4, 5]);
@@ -385,6 +449,7 @@ describe("resolveEnrichments", () => {
       titleRejected: 1,
       categoryRejected: 1,
       tagsTrimmed: 1,
+      idCorrected: 0,
     });
   });
 
@@ -394,16 +459,18 @@ describe("resolveEnrichments", () => {
     const a = resolveEnrichments(
       {
         articles: [
-          { id: 1, ...enrichment, title_ko: long },
-          { id: 1, ...enrichment },
+          { id: 1, source_title: "Title 1", ...enrichment, title_ko: long },
+          { id: 1, source_title: "Title 1", ...enrichment },
         ],
       },
-      [1],
+      titles(1),
       tally,
     );
     const b = resolveEnrichments(
-      { articles: [{ id: 11, ...enrichment, title_ko: "다".repeat(65) }] },
-      [11],
+      {
+        articles: [{ id: 11, source_title: "Title 11", ...enrichment, title_ko: "다".repeat(65) }],
+      },
+      titles(11),
       tally,
     );
     expect(a.size).toBe(0);
@@ -464,8 +531,10 @@ describe("guardEnrichment — 묶음 대신 기사별로 거르는 가공 제약
       titleRejected: 1,
       categoryRejected: 1,
       tagsTrimmed: 3,
+      idCorrected: 2,
     });
     expect(notes).toEqual([
+      "기사 번호 어긋남 2건(원문 제목으로 바로잡음)",
       "한국어 제목 길이 초과 1건(80자 초과, 재시도)",
       "분야 값 오류 1건(재시도)",
       "한국어 제목 60자 초과 2건(게재, 최장 74자)",
@@ -490,22 +559,25 @@ describe("스키마 검증", () => {
       enrichFormat.schema as { properties: { articles: { items: { required: string[] } } } }
     ).properties.articles.items.required;
     expect(required).toEqual(expect.arrayContaining(["title_en", "summary_en"]));
+    // 생성 순서: 번호와 원문 제목을 본문보다 먼저 쓴다(맨 뒤면 번호가 밀린다)
+    expect(required.slice(0, 2)).toEqual(["id", "source_title"]);
   });
 
   it("enrichFormat.parse 는 형태(필드·타입)만 검증한다 — 제약 위반 기사 하나로 묶음이 버려지지 않는다", () => {
-    const ok = JSON.stringify({ articles: [{ id: 3, ...enrichment }] });
+    const ok = JSON.stringify({ articles: [{ id: 3, source_title: "T", ...enrichment }] });
     expect(enrichFormat.parse(ok).articles[0].id).toBe(3);
     const overLimit = JSON.stringify({
       articles: [
-        { id: 1, ...enrichment },
+        { id: 1, source_title: "T", ...enrichment },
         {
           id: 2,
+          source_title: "T",
           ...enrichment,
           title_ko: "가".repeat(120),
           category: "Nope",
           tags: [],
         },
-        { id: 3, ...enrichment, tags: ["a", "b", "c", "d", "e", "f"] },
+        { id: 3, source_title: "T", ...enrichment, tags: ["a", "b", "c", "d", "e", "f"] },
       ],
     });
     expect(enrichFormat.parse(overLimit).articles.map((a) => a.id)).toEqual([1, 2, 3]);
@@ -514,10 +586,12 @@ describe("스키마 검증", () => {
     const noTitle: Partial<typeof enrichment> = { ...enrichment };
     delete noTitle.title_ko;
     expect(() =>
-      enrichFormat.parse(JSON.stringify({ articles: [{ id: 3, ...noTitle }] })),
+      enrichFormat.parse(JSON.stringify({ articles: [{ id: 3, source_title: "T", ...noTitle }] })),
     ).toThrow();
     expect(() =>
-      enrichFormat.parse(JSON.stringify({ articles: [{ id: 3.5, ...enrichment }] })),
+      enrichFormat.parse(
+        JSON.stringify({ articles: [{ id: 3.5, source_title: "T", ...enrichment }] }),
+      ),
     ).toThrow();
     expect(() => enrichFormat.parse("{not json")).toThrow();
   });

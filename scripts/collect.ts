@@ -742,7 +742,7 @@ async function main(): Promise<void> {
     for (const chunk of chunks) {
       const parsed = parseStructured(results.get(chunk.request.id)?.message ?? null, enrichFormat);
       if (!parsed) continue;
-      for (const [id, e] of resolveEnrichments(parsed, chunk.ids, guard)) enriched.set(id, e);
+      for (const [id, e] of resolveEnrichments(parsed, chunk.titles, guard)) enriched.set(id, e);
     }
     if (snapshot) snapshot.enrichments = Object.fromEntries(enriched);
     stats.notes.push(...enrichGuardNotes(guard));

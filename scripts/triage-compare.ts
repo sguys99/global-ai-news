@@ -498,7 +498,7 @@ async function runCurrent(args: CompareArgs, snap: EvalSnapshot, model: string):
   for (const chunk of chunks) {
     const parsed = parseStructured(results.get(chunk.request.id)?.message ?? null, enrichFormat);
     if (!parsed) continue;
-    for (const [id, e] of resolveEnrichments(parsed, chunk.ids)) enriched.set(id, e);
+    for (const [id, e] of resolveEnrichments(parsed, chunk.titles)) enriched.set(id, e);
   }
   const enrichUsage = usageSince(llm.usage, triageUsage);
   console.log(
